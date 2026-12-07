@@ -1,0 +1,28 @@
+{
+	order rate_limit before basic_auth
+}
+
+:8080 {
+	rate_limit {
+		zone per_address {
+			key {client_ip}
+			events 100
+			window 10s
+		}
+		zone per_token {
+			key {http.request.header.Authorization}
+			events 120
+			window 1m
+		}
+		# Only the CI check hits this path: the third request in a minute must be refused.
+		zone probe {
+			match {
+				path /limited
+			}
+			key {client_ip}
+			events 2
+			window 1m
+		}
+	}
+	respond "ok"
+}
