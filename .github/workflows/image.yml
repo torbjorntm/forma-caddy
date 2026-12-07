@@ -38,8 +38,8 @@ jobs:
           provenance: false
           tags: forma-caddy:amd64
           build-args: SOURCE_REVISION=${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=amd64
+          cache-to: type=gha,mode=max,scope=amd64
 
       - name: Build linux/arm64 (not pushed)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -51,8 +51,8 @@ jobs:
           provenance: false
           tags: forma-caddy:arm64
           build-args: SOURCE_REVISION=${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=arm64
+          cache-to: type=gha,mode=max,scope=arm64
 
       - name: Check linux/amd64
         run: test/check-image.sh forma-caddy:amd64 linux/amd64
@@ -109,7 +109,9 @@ jobs:
           provenance: false
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           build-args: SOURCE_REVISION=${{ github.sha }}
-          cache-from: type=gha
+          cache-from: |
+            type=gha,scope=amd64
+            type=gha,scope=arm64
 
       - name: Check the pushed digest
         env:
@@ -120,24 +122,39 @@ jobs:
             test/check-image.sh "${IMAGE}@${DIGEST}" "$platform"
           done
 
-      - name: Tag the checked digest
-        env:
-          DIGEST: ${{ steps.push.outputs.digest }}
-          VERSION_TAG: ${{ steps.meta.outputs.version_tag }}
-          SHA_TAG: ${{ steps.meta.outputs.sha_tag }}
-        run: |
-          docker buildx imagetools create -t "${IMAGE}:${VERSION_TAG}" -t "${IMAGE}:${SHA_TAG}" "${IMAGE}@${DIGEST}"
-          {
-            echo "### Pushed and checked on linux/amd64 and linux/arm64"
-            echo
-            echo "\`${IMAGE}@${DIGEST}\`"
-            echo
-            echo "Tags: \`${VERSION_TAG}\`, \`${SHA_TAG}\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
       - name: Attest the build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ghcr.io/torbjorntm/forma-caddy
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+          create-storage-record: false
+
+      - name: Tag the attested digest
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          VERSION_TAG: ${{ steps.meta.outputs.version_tag }}
+          SHA_TAG: ${{ steps.meta.outputs.sha_tag }}
+        run: |
+          docker buildx imagetools create -t "${IMAGE}:${VERSION_TAG}" -t "${IMAGE}:${SHA_TAG}" "${IMAGE}@${DIGEST}"
+          for tag in "$VERSION_TAG" "$SHA_TAG"; do
+            got=$(docker buildx imagetools inspect "${IMAGE}:${tag}" --format '{{json .Manifest}}' | jq -r .digest)
+            if [ "$got" != "$DIGEST" ]; then
+              echo "tag $tag resolves to $got, not $DIGEST" >&2
+              exit 1
+            fi
+          done
+
+      - name: Summary
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          VERSION_TAG: ${{ steps.meta.outputs.version_tag }}
+          SHA_TAG: ${{ steps.meta.outputs.sha_tag }}
+        run: |
+          {
+            echo "### Pushed, checked on linux/amd64 and linux/arm64, attested and tagged"
+            echo
+            echo "\`${IMAGE}@${DIGEST}\`"
+            echo
+            echo "Tags: \`${VERSION_TAG}\`, \`${SHA_TAG}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
