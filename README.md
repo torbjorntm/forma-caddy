@@ -39,8 +39,16 @@ Bumps are by hand, in a PR (no Dependabot). Every bump ends with a review of the
 - **Base images only (security rebuild):** repeat the digest lookup for the same tags.
 - **Dependency list:** CI prints the new list in the failing check step. Replace `deps.txt` with the printed lines.
 
+## Verifying an image
+
+Every image pushed from `main` carries a GitHub build-provenance attestation, stored next to it in the registry. Check a digest with:
+
+```
+gh attestation verify oci://ghcr.io/torbjorntm/forma-caddy@<digest> -R torbjorntm/forma-caddy
+```
+
 ## How fs-platform uses it
 
-`stack_caddy_image` in fs-platform's stack role points at `ghcr.io/torbjorntm/forma-caddy@sha256:<digest>`. Take the digest only from the job summary of the `main` run for the reviewed commit, and confirm it with `docker buildx imagetools inspect ghcr.io/torbjorntm/forma-caddy@<digest>`: the `org.opencontainers.image.revision` label must be that commit.
+`stack_caddy_image` in fs-platform's stack role points at `ghcr.io/torbjorntm/forma-caddy@sha256:<digest>`. Take the digest only from the job summary of the `main` run for the reviewed commit, and verify its attestation (above) and confirm it with `docker buildx imagetools inspect ghcr.io/torbjorntm/forma-caddy@<digest>`: the `org.opencontainers.image.revision` label must be that commit.
 
 The package must be made public once, after the first push, so that machines can pull by digest without a registry token. That is a GitHub setting and needs the founder's go-ahead.
